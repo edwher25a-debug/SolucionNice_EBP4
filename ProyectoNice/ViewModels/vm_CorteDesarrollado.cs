@@ -74,23 +74,25 @@ namespace ProyectoNice.ViewModels
 
         public void Aceptar()
         {
-            //01_Linea guia y elementos a cortar
-            CurveElement guia;
+            //01_Guia (lineas, ejes o familias de eje como las de SOFiSTiK, en uno o varios tramos) y elementos a cortar
+            List<Element> guias;
             List<Element> elementos;
             try
             {
                 List<Element> previos = seleccion.GetElementIds().Select(id => doc.GetElement(id)).Where(e => e != null).ToList();
-                List<CurveElement> lineasPrevias = previos.OfType<CurveElement>().ToList();
+                List<Element> lineasPrevias = previos.Where(e => e is CurveElement || e is Grid || e is MultiSegmentGrid).ToList();
 
-                guia = lineasPrevias.Count == 1
-                    ? lineasPrevias[0]
-                    : doc.GetElement(seleccion.PickObject(ObjectType.Element, new FiltroLinea(), "Seleccione la linea guia del corte")) as CurveElement;
+                guias = lineasPrevias.Count > 0
+                    ? lineasPrevias
+                    : seleccion.PickObjects(ObjectType.Element, new FiltroGuia(), "Seleccione la linea o eje guia (uno o varios tramos) y pulse Finalizar")
+                        .Select(r => doc.GetElement(r)).Where(e => e != null).ToList();
 
-                elementos = previos.Where(EsCortable).ToList();
-                if (lineasPrevias.Count != 1 || elementos.Count == 0)
+                var idsGuia = new HashSet<ElementId>(guias.Select(g => g.Id));
+                elementos = previos.Where(e => !idsGuia.Contains(e.Id) && EsCortable(e)).ToList();
+                if (lineasPrevias.Count == 0 || elementos.Count == 0)
                 {
                     elementos = seleccion.PickObjects(ObjectType.Element, new FiltroCortable(), "Seleccione los elementos a cortar y pulse Finalizar")
-                        .Select(r => doc.GetElement(r)).Where(e => e != null).ToList();
+                        .Select(r => doc.GetElement(r)).Where(e => e != null && !idsGuia.Contains(e.Id)).ToList();
                 }
             }
             catch (Autodesk.Revit.Exceptions.OperationCanceledException)
@@ -99,19 +101,33 @@ namespace ProyectoNice.ViewModels
                 return;
             }
 
-            if (guia == null || elementos.Count == 0)
+            if (guias.Count == 0 || elementos.Count == 0)
             {
-                Aviso("Corte desarrollado: hace falta una linea guia y al menos un elemento.");
+                Aviso("Corte desarrollado: hace falta una linea o eje guia y al menos un elemento.");
                 return;
             }
 
-            //02_Eje de desarrollo: por defecto de izquierda a derecha segun la vista activa
-            Curve curva = guia.GeometryCurve;
-            XYZ derecha = doc.ActiveView?.RightDirection ?? XYZ.BasisX;
-            bool alReves = (curva.GetEndPoint(1) - curva.GetEndPoint(0)).DotProduct(derecha) < 0;
-            if (alReves != InvertirCK) curva = curva.CreateReversed();
+            //02_Eje de desarrollo: los tramos se unen en una sola linea, por defecto de izquierda a derecha de la vista activa
+            List<Element> sinLineas = guias.Where(g => MetodoDesarrollo.CurvasGuia(g).Count == 0).ToList();
+            if (sinLineas.Count > 0)
+            {
+                Aviso($"Corte desarrollado: \"{sinLineas[0].Name}\" no tiene lineas que sirvan de guia.");
+                return;
+            }
 
-            var eje = new EjeDesarrollo(curva);
+            List<XYZ> polilinea = MetodoDesarrollo.Encadenar(guias.SelectMany(MetodoDesarrollo.CurvasGuia).ToList(),
+                UnitUtils.ConvertToInternalUnits(0.05, UnitTypeId.Meters));
+            if (polilinea == null)
+            {
+                Aviso("Corte desarrollado: los tramos de la guia no forman una sola linea continua (hay huecos de mas de 5 cm).");
+                return;
+            }
+
+            XYZ derecha = doc.ActiveView?.RightDirection ?? XYZ.BasisX;
+            bool alReves = (polilinea[polilinea.Count - 1] - polilinea[0]).DotProduct(derecha) < 0;
+            if (alReves != InvertirCK) polilinea.Reverse();
+
+            var eje = new EjeDesarrollo(polilinea);
             if (eje.Longitud < doc.Application.ShortCurveTolerance)
             {
                 Aviso("Corte desarrollado: la linea guia es vertical o demasiado corta.");
@@ -268,6 +284,15 @@ namespace ProyectoNice.ViewModels
         private static bool EsCortable(Element elemento) =>
             !(elemento is CurveElement) && elemento.Category != null &&
             elemento.Category.CategoryType == CategoryType.Model && elemento.get_Geometry(new Options()) != null;
+    }
+
+    //Filtro: lineas, ejes (rejillas) y familias o formas directas que pueden ser un eje, como los de SOFiSTiK
+    public class FiltroGuia : ISelectionFilter
+    {
+        public bool AllowElement(Element elem) =>
+            elem is CurveElement || elem is Grid || elem is MultiSegmentGrid || elem is FamilyInstance || elem is DirectShape;
+
+        public bool AllowReference(Reference referencia, XYZ punto) => false;
     }
 
     //Filtro: elementos de modelo con geometria

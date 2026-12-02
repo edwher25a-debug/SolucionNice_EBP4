@@ -12,17 +12,29 @@ namespace ProyectoNice.Utils
         /// <summary>Longitud de la curva en planta (pies).</summary>
         public double Longitud { get; }
 
-        public EjeDesarrollo(Curve guia)
+        public EjeDesarrollo(Curve guia) : this(MetodoDesarrollo.Muestrear(guia))
         {
-            int tramos = Math.Max(50, Math.Min(600, (int)Math.Ceiling(guia.Length / 0.3)));
-            for (int i = 0; i <= tramos; i++)
+        }
+
+        /// <summary>Eje a partir de una polilinea ordenada; se usa solo su proyeccion en planta.</summary>
+        public EjeDesarrollo(IList<XYZ> polilinea)
+        {
+            foreach (XYZ p in polilinea)
             {
-                XYZ p = guia.Evaluate((double)i / tramos, true);
-                puntos.Add(new XYZ(p.X, p.Y, 0));
-                acumulado.Add(i == 0 ? 0 : acumulado[i - 1] + puntos[i].DistanceTo(puntos[i - 1]));
+                var plano = new XYZ(p.X, p.Y, 0);
+                if (puntos.Count > 0 && plano.DistanceTo(puntos[puntos.Count - 1]) < 1e-6) continue;
+                acumulado.Add(puntos.Count == 0 ? 0 : acumulado[acumulado.Count - 1] + plano.DistanceTo(puntos[puntos.Count - 1]));
+                puntos.Add(plano);
             }
 
-            Longitud = acumulado[tramos];
+            //Guia vertical o de un solo punto: longitud cero, la herramienta avisa antes de cortar
+            if (puntos.Count == 1)
+            {
+                puntos.Add(puntos[0]);
+                acumulado.Add(0);
+            }
+
+            Longitud = acumulado.Count == 0 ? 0 : acumulado[acumulado.Count - 1];
         }
 
         /// <summary>
@@ -62,6 +74,117 @@ namespace ProyectoNice.Utils
 
     public static class MetodoDesarrollo
     {
+        /// <summary>Puntos de una curva: los extremos si es recta, puntos cada ~0.3 pies si es curva.</summary>
+        public static List<XYZ> Muestrear(Curve curva)
+        {
+            if (curva is Line) return new List<XYZ> { curva.GetEndPoint(0), curva.GetEndPoint(1) };
+
+            int tramos = Math.Max(50, Math.Min(600, (int)Math.Ceiling(curva.Length / 0.3)));
+            var puntos = new List<XYZ>();
+            for (int i = 0; i <= tramos; i++) puntos.Add(curva.Evaluate((double)i / tramos, true));
+            return puntos;
+        }
+
+        /// <summary>
+        ///     Curvas de un elemento que sirve de guia: lineas de modelo o de detalle, ejes (rejillas),
+        ///     y familias o formas directas hechas de lineas, como los ejes que trae SOFiSTiK.
+        /// </summary>
+        public static List<Curve> CurvasGuia(Element elemento)
+        {
+            switch (elemento)
+            {
+                case CurveElement linea:
+                    return new List<Curve> { linea.GeometryCurve };
+                case Grid eje:
+                    return new List<Curve> { eje.Curve };
+                case MultiSegmentGrid ejeQuebrado:
+                    return ejeQuebrado.GetGridIds().Select(id => (elemento.Document.GetElement(id) as Grid)?.Curve)
+                        .Where(c => c != null).ToList();
+            }
+
+            //Primero las lineas visibles; si no hay, tambien las ocultas (lineas de referencia de la familia)
+            foreach (bool ocultas in new[] { false, true })
+            {
+                var curvas = new List<Curve>();
+                GeometryElement geometria = elemento.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine, IncludeNonVisibleObjects = ocultas });
+                if (geometria != null) RecolectarCurvas(geometria, curvas);
+                if (curvas.Count > 0) return curvas;
+            }
+
+            return new List<Curve>();
+        }
+
+        private static void RecolectarCurvas(GeometryElement geometria, List<Curve> curvas)
+        {
+            foreach (GeometryObject objeto in geometria)
+            {
+                if (objeto is Curve curva && curva.IsBound)
+                    curvas.Add(curva);
+                else if (objeto is PolyLine polilinea)
+                {
+                    IList<XYZ> vertices = polilinea.GetCoordinates();
+                    for (int i = 0; i + 1 < vertices.Count; i++)
+                        if (vertices[i].DistanceTo(vertices[i + 1]) > 1e-6) curvas.Add(Line.CreateBound(vertices[i], vertices[i + 1]));
+                }
+                else if (objeto is GeometryInstance instancia)
+                    RecolectarCurvas(instancia.GetInstanceGeometry(), curvas);
+            }
+        }
+
+        /// <summary>
+        ///     Une tramos sueltos en una sola polilinea, mirada en planta: cada tramo se pega por el
+        ///     extremo mas cercano, volteandolo si hace falta. Devuelve null si quedan tramos separados
+        ///     mas de <paramref name="separacion" /> del resto.
+        /// </summary>
+        public static List<XYZ> Encadenar(List<Curve> curvas, double separacion)
+        {
+            var piezas = curvas.Select(Muestrear).Where(p => p.Count >= 2).ToList();
+            if (piezas.Count == 0) return null;
+
+            double Planta(XYZ a, XYZ b) => new XYZ(a.X - b.X, a.Y - b.Y, 0).GetLength();
+
+            var cadena = new List<XYZ>(piezas[0]);
+            piezas.RemoveAt(0);
+
+            while (piezas.Count > 0)
+            {
+                //Busca el tramo libre con un extremo mas cerca del inicio o del fin de la cadena
+                int mejor = -1;
+                bool alFinal = true, voltear = false;
+                double distancia = double.MaxValue;
+                for (int i = 0; i < piezas.Count; i++)
+                {
+                    List<XYZ> p = piezas[i];
+                    var opciones = new[]
+                    {
+                        (Planta(cadena[cadena.Count - 1], p[0]), true, false),
+                        (Planta(cadena[cadena.Count - 1], p[p.Count - 1]), true, true),
+                        (Planta(cadena[0], p[p.Count - 1]), false, false),
+                        (Planta(cadena[0], p[0]), false, true)
+                    };
+                    foreach ((double d, bool fin, bool girar) in opciones)
+                    {
+                        if (d >= distancia) continue;
+                        distancia = d;
+                        mejor = i;
+                        alFinal = fin;
+                        voltear = girar;
+                    }
+                }
+
+                if (distancia > separacion) return null;
+
+                List<XYZ> pieza = piezas[mejor];
+                piezas.RemoveAt(mejor);
+                if (voltear) pieza.Reverse();
+
+                if (alFinal) cadena.AddRange(pieza.Skip(1));
+                else cadena.InsertRange(0, pieza.Take(pieza.Count - 1));
+            }
+
+            return cadena;
+        }
+
         /// <summary>Solidos de un elemento en coordenadas del modelo, incluida la geometria de familias.</summary>
         public static List<Solid> ObtenerSolidos(Element elemento)
         {

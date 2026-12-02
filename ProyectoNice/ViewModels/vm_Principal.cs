@@ -89,7 +89,7 @@ namespace ProyectoNice.ViewModels
                     Descripcion = "Cota dibujada que sigue una linea curva y muestra su longitud medida sobre la curva.",
                     Crear = () => new vm_CotaCurva(doc, seleccion) },
                 new m_Herramienta { Grupo = "DOCUMENTACION", Nombre = "Corte desarrollado",
-                    Descripcion = "Corte a lo largo de una linea guia curva, desenrollado en una vista de dibujo.",
+                    Descripcion = "Corte a lo largo de una linea o eje guia (tambien ejes de SOFiSTiK), desenrollado en una vista de dibujo.",
                     Crear = () => new vm_CorteDesarrollado(doc, seleccion) },
                 new m_Herramienta { Grupo = "DOCUMENTACION", Nombre = "Acotar vistas",
                     Descripcion = "Acota plantas, vigas cabezal, columnas, alzados, secciones y boxes segun las reglas del proyecto.",

@@ -70,7 +70,7 @@
                     <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloVistoSeleccCB}"/>
                 </Grid>
             </GroupBox>
-            <TextBlock Foreground="{DynamicResource TextoSuave}" TextWrapping="Wrap">Seleccione una linea guia y despues los elementos a cortar. Se crea una vista de dibujo con el corte desenrollado: el ancho es la longitud medida sobre la guia y el alto es la cota del modelo. Es un dibujo: si el modelo cambia, hay que volver a generarlo.</TextBlock>
+            <TextBlock Foreground="{DynamicResource TextoSuave}" TextWrapping="Wrap">Seleccione la guia y despues los elementos a cortar. La guia puede ser una linea, un eje (rejilla) o una familia de eje como las de SOFiSTiK, en uno o varios tramos que se unen en una sola linea. Se crea una vista de dibujo con el corte desenrollado: el ancho es la longitud medida sobre la guia y el alto es la cota del modelo. Es un dibujo: si el modelo cambia, hay que volver a generarlo.</TextBlock>
         </StackPanel>
         </ScrollViewer>
     </DockPanel>
