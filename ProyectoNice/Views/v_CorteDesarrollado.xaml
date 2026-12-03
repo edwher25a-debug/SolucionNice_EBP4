@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <DockPanel>
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button Command="{Binding AceptarBT}">Seleccionar guia y elementos</Button>
+            <Button Command="{Binding AceptarBT}">Seleccionar guia, tablero, pilas y topografia</Button>
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel>
@@ -17,7 +17,6 @@
                         <RowDefinition/>
                         <RowDefinition/>
                         <RowDefinition/>
-                        <RowDefinition/>
                     </Grid.RowDefinitions>
                     <TextBlock VerticalAlignment="Center">Nombre</TextBlock>
                     <TextBlock VerticalAlignment="Center" Grid.Row="1">Escala 1:</TextBlock>
@@ -25,7 +24,6 @@
                     <TextBox Grid.Column="1" Text="{Binding NombreTB}"/>
                     <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding EscalaTB}"/>
                     <CheckBox Grid.Row="2" Grid.ColumnSpan="2" Margin="0,6,0,0" IsChecked="{Binding InvertirCK}">Invertir el sentido (por defecto, de izquierda a derecha de la vista activa)</CheckBox>
-                    <CheckBox Grid.Row="3" Grid.ColumnSpan="2" Margin="0,6,0,0" IsChecked="{Binding AcotarCK}">Acotar longitudes y alturas de los extremos</CheckBox>
                 </Grid>
             </GroupBox>
             <GroupBox Header="Corte (metros)">
@@ -49,11 +47,11 @@
                     <TextBox Grid.Column="1" Text="{Binding ProlongarInicioTB}"/>
                     <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ProlongarFinTB}"/>
                     <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding DesfaseTB}"/>
-                    <CheckBox Grid.Row="3" Grid.ColumnSpan="2" Margin="0,6,0,0" IsChecked="{Binding SegundoCorteCK}">Dibujar un segundo corte paralelo (lo que se ve mas alla)</CheckBox>
+                    <CheckBox Grid.Row="3" Grid.ColumnSpan="2" Margin="0,6,0,0" IsChecked="{Binding SegundoCorteCK}">Dibujar un segundo corte de pilas y estribos (lo que se ve mas alla)</CheckBox>
                     <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding DesfaseSegundoTB}"/>
                 </Grid>
             </GroupBox>
-            <GroupBox Header="Estilos de linea">
+            <GroupBox Header="Anotaciones">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="220"/>
@@ -62,15 +60,54 @@
                     <Grid.RowDefinitions>
                         <RowDefinition/>
                         <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
                     </Grid.RowDefinitions>
-                    <TextBlock VerticalAlignment="Center">Lineas de corte</TextBlock>
-                    <TextBlock VerticalAlignment="Center" Grid.Row="1">Lineas del segundo corte</TextBlock>
+                    <CheckBox Grid.ColumnSpan="2" Margin="0,4,0,4" IsChecked="{Binding AcotarCK}">Cotas de vanos entre ejes, longitud total y canto en cada eje</CheckBox>
+                    <CheckBox Grid.Row="1" Grid.ColumnSpan="2" Margin="0,4,0,4" IsChecked="{Binding NivelesCK}">Grilla de niveles y PK, y cotas de nivel sobre el tablero</CheckBox>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="2">Lineas de nivel cada (m)</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="3">Lineas de PK cada (m)</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="4">Tipo de cota</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="5">Tipo de texto</TextBlock>
 
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloCorteSeleccCB}"/>
-                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloVistoSeleccCB}"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding IntervaloNivelTB}"/>
+                    <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding IntervaloPkTB}"/>
+                    <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding ListaCotasCB}" SelectedItem="{Binding CotaSeleccCB}"/>
+                    <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding ListaTextosCB}" SelectedItem="{Binding TextoSeleccCB}"/>
                 </Grid>
             </GroupBox>
-            <TextBlock Foreground="{DynamicResource TextoSuave}" TextWrapping="Wrap">Seleccione la guia y despues los elementos a cortar. La guia puede ser una linea, un eje (rejilla) o una familia de eje como las de SOFiSTiK, en uno o varios tramos que se unen en una sola linea. Se crea una vista de dibujo con el corte desenrollado: el ancho es la longitud medida sobre la guia y el alto es la cota del modelo. Es un dibujo: si el modelo cambia, hay que volver a generarlo.</TextBlock>
+            <GroupBox Header="Estilos">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="240"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
+                    </Grid.RowDefinitions>
+                    <TextBlock VerticalAlignment="Center">Region del tablero</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="1">Corte de pilas y estribos</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="2">Segundo corte</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="3">Ejes de apoyo</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="4">Perfil del terreno</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="5">Grilla de niveles y PK</TextBlock>
+
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding ListaRellenosCB}" SelectedItem="{Binding RellenoSeleccCB}"/>
+                    <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloCorteSeleccCB}"/>
+                    <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloVistoSeleccCB}"/>
+                    <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloEjeSeleccCB}"/>
+                    <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloTerrenoSeleccCB}"/>
+                    <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloGrillaSeleccCB}"/>
+                </Grid>
+            </GroupBox>
+            <TextBlock Foreground="{DynamicResource TextoSuave}" TextWrapping="Wrap">Cuatro pasos de seleccion: 1) la linea o eje guia (linea, rejilla o eje de SOFiSTiK, en uno o varios tramos), 2) el tablero, 3) las pilas y estribos con su cimentacion, 4) la topografia (Esc para omitir). Los ejes de apoyo salen de los parametros PED_Nombre y PED_PK de la pila o estribo (tambien en familias anidadas); sin PED_PK no hay eje. Se crea una vista de dibujo con el alzado desenrollado: el ancho es la longitud medida sobre la guia y el alto es la cota del modelo. Es un dibujo: si el modelo cambia, hay que volver a generarlo.</TextBlock>
         </StackPanel>
         </ScrollViewer>
     </DockPanel>

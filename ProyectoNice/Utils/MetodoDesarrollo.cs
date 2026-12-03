@@ -224,6 +224,82 @@ namespace ProyectoNice.Utils
                 .ToList();
         }
 
+        /// <summary>
+        ///     Corta un terreno (superficie topografica o toposolido) con la superficie vertical del eje y
+        ///     devuelve solo su perfil superior: polilineas en el plano desarrollado, ordenadas por X.
+        ///     Se parte en otra polilinea donde el terreno deja un hueco de mas de <paramref name="hueco" />.
+        /// </summary>
+        public static List<List<XYZ>> CortarTerreno(Element terreno, EjeDesarrollo eje, double lateral,
+            double abscisaMin, double abscisaMax, double hueco, double tolerancia)
+        {
+            var cruces = new List<XYZ>();
+            GeometryElement geometria = terreno.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine });
+            if (geometria != null) CortarMallas(geometria, eje, lateral, cruces);
+
+            var perfiles = new List<List<XYZ>>();
+            var tramo = new List<XYZ>();
+            foreach (XYZ p in cruces.Where(p => p.X >= abscisaMin && p.X <= abscisaMax).OrderBy(p => p.X))
+            {
+                if (tramo.Count > 0 && p.X - tramo[tramo.Count - 1].X > hueco)
+                {
+                    if (tramo.Count >= 2) perfiles.Add(Simplificar(tramo, tolerancia));
+                    tramo = new List<XYZ>();
+                }
+
+                //Dos triangulos vecinos dan el mismo cruce: se deja uno
+                if (tramo.Count == 0 || p.X - tramo[tramo.Count - 1].X > 1e-6) tramo.Add(p);
+            }
+
+            if (tramo.Count >= 2) perfiles.Add(Simplificar(tramo, tolerancia));
+            return perfiles;
+        }
+
+        //Mallas de la superficie topografica y caras de arriba de un toposolido
+        private static void CortarMallas(GeometryElement geometria, EjeDesarrollo eje, double lateral, List<XYZ> cruces)
+        {
+            foreach (GeometryObject objeto in geometria)
+            {
+                if (objeto is Mesh malla)
+                    CortarMalla(malla, eje, lateral, cruces);
+                else if (objeto is Solid solido)
+                {
+                    foreach (Face cara in solido.Faces)
+                    {
+                        BoundingBoxUV caja = cara.GetBoundingBox();
+                        if (cara.ComputeNormal((caja.Min + caja.Max) / 2).Z <= 0.1) continue;
+                        Mesh? caraMalla = cara.Triangulate();
+                        if (caraMalla != null) CortarMalla(caraMalla, eje, lateral, cruces);
+                    }
+                }
+                else if (objeto is GeometryInstance instancia)
+                    CortarMallas(instancia.GetInstanceGeometry(), eje, lateral, cruces);
+            }
+        }
+
+        private static void CortarMalla(Mesh malla, EjeDesarrollo eje, double lateral, List<XYZ> cruces)
+        {
+            //X = abscisa, Y = cota, Z = distancia con signo a la superficie de corte
+            var vertices = new List<XYZ>(malla.Vertices.Count);
+            foreach (XYZ v in malla.Vertices)
+            {
+                eje.Proyectar(v, out double abscisa, out double distancia);
+                vertices.Add(new XYZ(abscisa, v.Z, distancia - lateral));
+            }
+
+            for (int t = 0; t < malla.NumTriangles; t++)
+            {
+                MeshTriangle triangulo = malla.get_Triangle(t);
+                for (int k = 0; k < 3; k++)
+                {
+                    XYZ a = vertices[(int)triangulo.get_Index(k)];
+                    XYZ b = vertices[(int)triangulo.get_Index((k + 1) % 3)];
+                    if (a.Z * b.Z > 0 || Math.Abs(a.Z - b.Z) < 1e-12) continue;
+                    double f = a.Z / (a.Z - b.Z);
+                    cruces.Add(new XYZ(a.X + (b.X - a.X) * f, a.Y + (b.Y - a.Y) * f, 0));
+                }
+            }
+        }
+
         /// <summary>Quita los puntos intermedios que quedan alineados dentro de la tolerancia.</summary>
         public static List<XYZ> Simplificar(List<XYZ> puntos, double tolerancia)
         {
@@ -265,5 +341,133 @@ namespace ProyectoNice.Utils
              vista.ViewType == ViewType.EngineeringPlan || vista.ViewType == ViewType.AreaPlan ||
              vista.ViewType == ViewType.Section || vista.ViewType == ViewType.Elevation ||
              vista.ViewType == ViewType.Detail || vista.ViewType == ViewType.DraftingView);
+    }
+
+    /// <summary>
+    ///     Silueta de un conjunto de polilineas del plano desarrollado: en cada X, la Y mas alta y la
+    ///     mas baja. Sirve para dibujar el tablero como una sola region aunque por dentro tenga celdas,
+    ///     juntas o piezas separadas.
+    /// </summary>
+    public sealed class Envolvente
+    {
+        /// <summary>Tramos continuos: cada uno con sus puntos (x, arriba, abajo) ordenados por x.</summary>
+        public List<List<(double X, double Arriba, double Abajo)>> Tramos { get; } = new List<List<(double X, double Arriba, double Abajo)>>();
+
+        public Envolvente(IEnumerable<List<XYZ>> polilineas, double hueco, double paso)
+        {
+            var segmentos = new List<(XYZ A, XYZ B)>();
+            foreach (List<XYZ> polilinea in polilineas)
+                for (int i = 0; i + 1 < polilinea.Count; i++)
+                    segmentos.Add(polilinea[i].X <= polilinea[i + 1].X ? (polilinea[i], polilinea[i + 1]) : (polilinea[i + 1], polilinea[i]));
+            if (segmentos.Count == 0) return;
+
+            //Intervalos de X cubiertos, uniendo los que se tocan o quedan a menos de un hueco
+            var intervalos = new List<(double Desde, double Hasta)>();
+            foreach ((XYZ a, XYZ b) in segmentos.OrderBy(s => s.A.X))
+            {
+                if (intervalos.Count > 0 && a.X <= intervalos[intervalos.Count - 1].Hasta + hueco)
+                    intervalos[intervalos.Count - 1] = (intervalos[intervalos.Count - 1].Desde, Math.Max(intervalos[intervalos.Count - 1].Hasta, b.X));
+                else
+                    intervalos.Add((a.X, b.X));
+            }
+
+            //Cubetas por X para no recorrer todos los segmentos en cada muestra
+            double origen = segmentos.Min(sg => sg.A.X);
+            double ancho = Math.Max(4 * paso, 1e-3);
+            var cubetas = new Dictionary<int, List<(XYZ A, XYZ B)>>();
+            foreach ((XYZ a, XYZ b) in segmentos)
+            {
+                for (int k = (int)Math.Floor((a.X - origen) / ancho); k <= (int)Math.Floor((b.X - origen) / ancho); k++)
+                {
+                    if (!cubetas.TryGetValue(k, out List<(XYZ A, XYZ B)>? lista)) cubetas[k] = lista = new List<(XYZ A, XYZ B)>();
+                    lista.Add((a, b));
+                }
+            }
+
+            const double casi = 1e-4;
+            foreach ((double desde, double hasta) in intervalos)
+            {
+                if (hasta - desde < 10 * casi) continue;
+
+                //Muestras: a cada lado de cada vertice (para no perder escalones) y cada paso
+                var xs = new List<double>();
+                foreach (double x in segmentos.SelectMany(sg => new[] { sg.A.X, sg.B.X }).Where(x => x >= desde && x <= hasta))
+                {
+                    xs.Add(x - casi);
+                    xs.Add(x + casi);
+                }
+                for (double x = desde; x < hasta; x += paso) xs.Add(x);
+                xs.Add(desde + casi);
+                xs.Add(hasta - casi);
+
+                var tramo = new List<(double X, double Arriba, double Abajo)>();
+                foreach (double x in xs.Where(x => x > desde && x < hasta).OrderBy(x => x))
+                {
+                    if (tramo.Count > 0 && x - tramo[tramo.Count - 1].X < casi / 2) continue;
+
+                    double arriba = double.MinValue, abajo = double.MaxValue;
+                    if (!cubetas.TryGetValue((int)Math.Floor((x - origen) / ancho), out List<(XYZ A, XYZ B)>? cercanos)) continue;
+                    foreach ((XYZ a, XYZ b) in cercanos)
+                    {
+                        if (x < a.X || x > b.X) continue;
+                        if (b.X - a.X < 1e-9)
+                        {
+                            arriba = Math.Max(arriba, Math.Max(a.Y, b.Y));
+                            abajo = Math.Min(abajo, Math.Min(a.Y, b.Y));
+                            continue;
+                        }
+
+                        double y = a.Y + (b.Y - a.Y) * (x - a.X) / (b.X - a.X);
+                        arriba = Math.Max(arriba, y);
+                        abajo = Math.Min(abajo, y);
+                    }
+
+                    if (arriba > abajo) tramo.Add((x, arriba, abajo));
+                }
+
+                if (tramo.Count >= 2) Tramos.Add(tramo);
+            }
+        }
+
+        /// <summary>Cota de arriba y de abajo en x, o false si en x no hay tablero.</summary>
+        public bool En(double x, out double arriba, out double abajo)
+        {
+            arriba = abajo = 0;
+            foreach (List<(double X, double Arriba, double Abajo)> tramo in Tramos)
+            {
+                if (x < tramo[0].X || x > tramo[tramo.Count - 1].X) continue;
+                int i = tramo.FindIndex(p => p.X >= x);
+                if (i <= 0)
+                {
+                    arriba = tramo[0].Arriba;
+                    abajo = tramo[0].Abajo;
+                    return true;
+                }
+
+                var antes = tramo[i - 1];
+                var despues = tramo[i];
+                double f = (x - antes.X) / (despues.X - antes.X);
+                arriba = antes.Arriba + (despues.Arriba - antes.Arriba) * f;
+                abajo = antes.Abajo + (despues.Abajo - antes.Abajo) * f;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Contorno cerrado de cada tramo: arriba de izquierda a derecha y abajo de vuelta.</summary>
+        public List<List<XYZ>> Contornos(double tolerancia)
+        {
+            var contornos = new List<List<XYZ>>();
+            foreach (List<(double X, double Arriba, double Abajo)> tramo in Tramos)
+            {
+                List<XYZ> arriba = MetodoDesarrollo.Simplificar(tramo.Select(p => new XYZ(p.X, p.Arriba, 0)).ToList(), tolerancia);
+                List<XYZ> abajo = MetodoDesarrollo.Simplificar(tramo.Select(p => new XYZ(p.X, p.Abajo, 0)).ToList(), tolerancia);
+                abajo.Reverse();
+                contornos.Add(arriba.Concat(abajo).ToList());
+            }
+
+            return contornos;
+        }
     }
 }
