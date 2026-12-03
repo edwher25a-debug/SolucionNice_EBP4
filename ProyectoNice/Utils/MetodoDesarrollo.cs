@@ -242,7 +242,7 @@ namespace ProyectoNice.Utils
                 .Where(sg => Math.Max(sg[0].X, sg[1].X) >= abscisaMin && Math.Min(sg[0].X, sg[1].X) <= abscisaMax)
                 .ToList();
 
-            var envolvente = new Envolvente(dentro, hueco, Math.Max(hueco, 1.0));
+            var envolvente = new Envolvente(dentro, hueco, Math.Max(hueco, 1.0), unaLinea: true);
             return envolvente.Tramos
                 .Select(tramo => tramo.Where(p => p.X >= abscisaMin && p.X <= abscisaMax).Select(p => new XYZ(p.X, p.Arriba, 0)).ToList())
                 .Where(perfil => perfil.Count >= 2)
@@ -355,7 +355,11 @@ namespace ProyectoNice.Utils
         /// <summary>Tramos continuos: cada uno con sus puntos (x, arriba, abajo) ordenados por x.</summary>
         public List<List<(double X, double Arriba, double Abajo)>> Tramos { get; } = new List<List<(double X, double Arriba, double Abajo)>>();
 
-        public Envolvente(IEnumerable<List<XYZ>> polilineas, double hueco, double paso)
+        /// <param name="unaLinea">
+        ///     true para una superficie (terreno): basta una linea en x. false para un solido (tablero):
+        ///     hacen falta arriba y abajo distintos, asi los bordes sueltos no forman region.
+        /// </param>
+        public Envolvente(IEnumerable<List<XYZ>> polilineas, double hueco, double paso, bool unaLinea = false)
         {
             var segmentos = new List<(XYZ A, XYZ B)>();
             foreach (List<XYZ> polilinea in polilineas)
@@ -424,7 +428,7 @@ namespace ProyectoNice.Utils
                         abajo = Math.Min(abajo, y);
                     }
 
-                    if (arriba > abajo) tramo.Add((x, arriba, abajo));
+                    if (arriba > abajo || (unaLinea && arriba == abajo)) tramo.Add((x, arriba, abajo));
                 }
 
                 if (tramo.Count >= 2) Tramos.Add(tramo);
