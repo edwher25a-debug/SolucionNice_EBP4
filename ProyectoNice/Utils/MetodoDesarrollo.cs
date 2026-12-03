@@ -227,56 +227,52 @@ namespace ProyectoNice.Utils
         /// <summary>
         ///     Corta un terreno (superficie topografica o toposolido) con la superficie vertical del eje y
         ///     devuelve solo su perfil superior: polilineas en el plano desarrollado, ordenadas por X.
-        ///     Se parte en otra polilinea donde el terreno deja un hueco de mas de <paramref name="hueco" />.
+        ///     Cada triangulo cortado aporta un segmento y el perfil es la envolvente de arriba de todos,
+        ///     asi una malla con triangulos grandes no queda en pedazos. Se parte en otra polilinea donde
+        ///     el terreno deja un hueco de mas de <paramref name="hueco" />.
         /// </summary>
         public static List<List<XYZ>> CortarTerreno(Element terreno, EjeDesarrollo eje, double lateral,
             double abscisaMin, double abscisaMax, double hueco, double tolerancia)
         {
-            var cruces = new List<XYZ>();
+            var segmentos = new List<List<XYZ>>();
             GeometryElement geometria = terreno.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine });
-            if (geometria != null) CortarMallas(geometria, eje, lateral, cruces);
+            if (geometria != null) CortarMallas(geometria, eje, lateral, segmentos);
 
-            var perfiles = new List<List<XYZ>>();
-            var tramo = new List<XYZ>();
-            foreach (XYZ p in cruces.Where(p => p.X >= abscisaMin && p.X <= abscisaMax).OrderBy(p => p.X))
-            {
-                if (tramo.Count > 0 && p.X - tramo[tramo.Count - 1].X > hueco)
-                {
-                    if (tramo.Count >= 2) perfiles.Add(Simplificar(tramo, tolerancia));
-                    tramo = new List<XYZ>();
-                }
+            List<List<XYZ>> dentro = segmentos
+                .Where(sg => Math.Max(sg[0].X, sg[1].X) >= abscisaMin && Math.Min(sg[0].X, sg[1].X) <= abscisaMax)
+                .ToList();
 
-                //Dos triangulos vecinos dan el mismo cruce: se deja uno
-                if (tramo.Count == 0 || p.X - tramo[tramo.Count - 1].X > 1e-6) tramo.Add(p);
-            }
-
-            if (tramo.Count >= 2) perfiles.Add(Simplificar(tramo, tolerancia));
-            return perfiles;
+            var envolvente = new Envolvente(dentro, hueco, Math.Max(hueco, 1.0));
+            return envolvente.Tramos
+                .Select(tramo => tramo.Where(p => p.X >= abscisaMin && p.X <= abscisaMax).Select(p => new XYZ(p.X, p.Arriba, 0)).ToList())
+                .Where(perfil => perfil.Count >= 2)
+                .Select(perfil => Simplificar(perfil, tolerancia))
+                .ToList();
         }
 
         //Mallas de la superficie topografica y caras de arriba de un toposolido
-        private static void CortarMallas(GeometryElement geometria, EjeDesarrollo eje, double lateral, List<XYZ> cruces)
+        private static void CortarMallas(GeometryElement geometria, EjeDesarrollo eje, double lateral, List<List<XYZ>> segmentos)
         {
             foreach (GeometryObject objeto in geometria)
             {
                 if (objeto is Mesh malla)
-                    CortarMalla(malla, eje, lateral, cruces);
+                    CortarMalla(malla, eje, lateral, segmentos);
                 else if (objeto is Solid solido)
                 {
                     foreach (Face cara in solido.Faces)
                     {
-                        BoundingBoxUV caja = cara.GetBoundingBox();
-                        if (cara.ComputeNormal((caja.Min + caja.Max) / 2).Z <= 0.1) continue;
                         Mesh? caraMalla = cara.Triangulate();
-                        if (caraMalla != null) CortarMalla(caraMalla, eje, lateral, cruces);
+                        if (caraMalla != null) CortarMalla(caraMalla, eje, lateral, segmentos);
                     }
                 }
                 else if (objeto is GeometryInstance instancia)
-                    CortarMallas(instancia.GetInstanceGeometry(), eje, lateral, cruces);
+                    CortarMallas(instancia.GetInstanceGeometry(), eje, lateral, segmentos);
             }
         }
 
-        private static void CortarMalla(Mesh malla, EjeDesarrollo eje, double lateral, List<XYZ> cruces)
+        //Un segmento por cada triangulo que cruza la superficie de corte. Los lados y el fondo de un
+        //toposolido tambien se cortan, pero quedan por debajo y la envolvente de arriba los descarta
+        private static void CortarMalla(Mesh malla, EjeDesarrollo eje, double lateral, List<List<XYZ>> segmentos)
         {
             //X = abscisa, Y = cota, Z = distancia con signo a la superficie de corte
             var vertices = new List<XYZ>(malla.Vertices.Count);
@@ -289,14 +285,20 @@ namespace ProyectoNice.Utils
             for (int t = 0; t < malla.NumTriangles; t++)
             {
                 MeshTriangle triangulo = malla.get_Triangle(t);
-                for (int k = 0; k < 3; k++)
+                var cruces = new List<XYZ>(2);
+                for (int k = 0; k < 3 && cruces.Count < 2; k++)
                 {
                     XYZ a = vertices[(int)triangulo.get_Index(k)];
                     XYZ b = vertices[(int)triangulo.get_Index((k + 1) % 3)];
                     if (a.Z * b.Z > 0 || Math.Abs(a.Z - b.Z) < 1e-12) continue;
                     double f = a.Z / (a.Z - b.Z);
-                    cruces.Add(new XYZ(a.X + (b.X - a.X) * f, a.Y + (b.Y - a.Y) * f, 0));
+                    var cruce = new XYZ(a.X + (b.X - a.X) * f, a.Y + (b.Y - a.Y) * f, 0);
+
+                    //Un vertice sobre la superficie de corte da el mismo cruce en sus dos lados
+                    if (cruces.Count == 0 || cruce.DistanceTo(cruces[0]) > 1e-6) cruces.Add(cruce);
                 }
+
+                if (cruces.Count == 2) segmentos.Add(cruces);
             }
         }
 
