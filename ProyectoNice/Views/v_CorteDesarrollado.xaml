@@ -91,6 +91,8 @@
                         <RowDefinition/>
                         <RowDefinition/>
                         <RowDefinition/>
+                        <RowDefinition/>
+                        <RowDefinition/>
                     </Grid.RowDefinitions>
                     <TextBlock VerticalAlignment="Center">Region del tablero</TextBlock>
                     <TextBlock VerticalAlignment="Center" Grid.Row="1">Corte de pilas y estribos</TextBlock>
@@ -105,6 +107,10 @@
                     <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloEjeSeleccCB}"/>
                     <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloTerrenoSeleccCB}"/>
                     <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding ListaEstilosCB}" SelectedItem="{Binding EstiloGrillaSeleccCB}"/>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="6">Relleno bajo el terreno</TextBlock>
+                    <TextBlock VerticalAlignment="Center" Grid.Row="7">Espesor del relleno (mm en papel)</TextBlock>
+                    <ComboBox Grid.Row="6" Grid.Column="1" ItemsSource="{Binding ListaRellenosTerrenoCB}" SelectedItem="{Binding RellenoTerrenoSeleccCB}"/>
+                    <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding EspesorTerrenoTB}"/>
                 </Grid>
             </GroupBox>
             <TextBlock Foreground="{DynamicResource TextoSuave}" TextWrapping="Wrap">Cuatro pasos de seleccion: 1) la linea o eje guia (linea, rejilla o eje de SOFiSTiK, en uno o varios tramos), 2) el tablero, 3) las pilas y estribos con su cimentacion, 4) la topografia (Esc para omitir). Los ejes de apoyo salen de los parametros PED_Nombre y PED_PK de la pila o estribo (tambien en familias anidadas); sin PED_PK no hay eje. Se crea una vista de dibujo con el alzado desenrollado: el ancho es la longitud medida sobre la guia y el alto es la cota del modelo. Es un dibujo: si el modelo cambia, hay que volver a generarlo.</TextBlock>

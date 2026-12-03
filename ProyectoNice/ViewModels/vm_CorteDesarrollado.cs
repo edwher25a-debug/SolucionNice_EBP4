@@ -17,6 +17,7 @@ namespace ProyectoNice.ViewModels
     public sealed class vm_CorteDesarrollado : vm_Herramienta
     {
         private const string EstiloPorDefecto = "(por defecto)";
+        private const string SinRelleno = "(sin relleno)";
         private const string ParametroNombre = "PED_Nombre";
         private const string ParametroPk = "PED_PK";
 
@@ -57,6 +58,9 @@ namespace ProyectoNice.ViewModels
         private readonly List<FilledRegionType> rellenos;
         public List<string> ListaRellenosCB { get; }
         public string RellenoSeleccCB { get; set; }
+        public List<string> ListaRellenosTerrenoCB { get; }
+        public string RellenoTerrenoSeleccCB { get; set; }
+        public double EspesorTerrenoTB { get; set; } = 3;
 
         private readonly List<DimensionType> tiposCota;
         public List<string> ListaCotasCB { get; }
@@ -90,6 +94,9 @@ namespace ProyectoNice.ViewModels
                 .OrderBy(t => t.Name).ToList();
             ListaRellenosCB = rellenos.Select(t => t.Name).ToList();
             RellenoSeleccCB = BuscarNombre(ListaRellenosCB, "gris", "gray", "grey") ?? ListaRellenosCB.FirstOrDefault() ?? "";
+            ListaRellenosTerrenoCB = new List<string> { SinRelleno };
+            ListaRellenosTerrenoCB.AddRange(ListaRellenosCB);
+            RellenoTerrenoSeleccCB = BuscarNombre(ListaRellenosCB, "tierra", "terreno", "earth", "suelo") ?? SinRelleno;
 
             tiposCota = new FilteredElementCollector(doc).OfClass(typeof(DimensionType)).Cast<DimensionType>()
                 .Where(t => t.StyleType == DimensionStyleType.Linear && !string.IsNullOrEmpty(t.Name))
@@ -271,6 +278,10 @@ namespace ProyectoNice.ViewModels
                 //Tablero: una sola region gris con el contorno exterior
                 int regiones = Tablero(dibujo, envolvente, avisos);
                 if (regiones > 0) resumen.Add($"{regiones} region(es) de tablero");
+
+                //Relleno del terreno antes que las lineas, para que no las tape
+                int rellenosTerreno = RellenoTerreno(dibujo, perfilTerreno, avisos);
+                if (rellenosTerreno > 0) resumen.Add($"{rellenosTerreno} relleno(s) de terreno");
 
                 //Pilas, estribos y terreno
                 var dibujadas = new HashSet<string>();
@@ -584,6 +595,40 @@ namespace ProyectoNice.ViewModels
                     for (int i = 0; i < puntos.Count; i++)
                         dibujo.Linea(puntos[i], puntos[(i + 1) % puntos.Count], Estilo(EstiloCorteSeleccCB));
                 cuenta++;
+            }
+
+            return cuenta;
+        }
+
+        //Franja rellena bajo el perfil del terreno, de espesor constante en papel
+        private int RellenoTerreno(Dibujo dibujo, List<List<XYZ>> perfiles, List<string> avisos)
+        {
+            FilledRegionType tipo = rellenos.FirstOrDefault(t => t.Name == RellenoTerrenoSeleccCB);
+            if (tipo == null || EspesorTerrenoTB <= 0) return 0;
+
+            double espesor = dibujo.Mm(EspesorTerrenoTB);
+            int cuenta = 0;
+            foreach (List<XYZ> perfil in perfiles)
+            {
+                //El perfil avanza en X: la franja es el perfil y su copia bajada, sin cruces
+                var arriba = new List<XYZ>();
+                foreach (XYZ p in perfil)
+                    if (arriba.Count == 0 || (p.X > arriba[arriba.Count - 1].X && p.DistanceTo(arriba[arriba.Count - 1]) > 2 * dibujo.Corta))
+                        arriba.Add(new XYZ(p.X, p.Y, 0));
+                if (arriba.Count < 2) continue;
+
+                List<XYZ> puntos = arriba.Concat(arriba.AsEnumerable().Reverse().Select(p => new XYZ(p.X, p.Y - espesor, 0))).ToList();
+                try
+                {
+                    var lazo = new CurveLoop();
+                    for (int i = 0; i < puntos.Count; i++) lazo.Append(Line.CreateBound(puntos[i], puntos[(i + 1) % puntos.Count]));
+                    FilledRegion.Create(doc, tipo.Id, dibujo.Vista.Id, new List<CurveLoop> { lazo });
+                    cuenta++;
+                }
+                catch (Exception)
+                {
+                    avisos.Add("un tramo del terreno no formo relleno");
+                }
             }
 
             return cuenta;
